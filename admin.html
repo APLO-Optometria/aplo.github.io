@@ -4,12 +4,14 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Eventos CFCO</title>
+    <link rel="icon" href="favicon.ico" sizes="any">
+    <link rel="apple-touch-icon" href="apple-touch-icon.png">
     <script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4"></script>
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
 </head>
 <body class="bg-slate-100">
     <div class="max-w-2xl mx-auto mt-20 bg-white rounded-3xl shadow p-8">
-        <h1 class="text-3xl font-bold mb-8 text-center text-slate-800">Área Administrativa CAAP</h1>
+        <h1 class="text-3xl font-bold mb-8 text-center text-slate-800">Área Administrativa CDP</h1>
 
         <div id="loginScreen">
             <p class="text-sm text-gray-500 mb-4 text-center">Insira a sua <b>password</b> para entrar.</p>
@@ -41,16 +43,16 @@
                     <select id="tipo" class="w-full p-4 border rounded-xl bg-white mt-1">
                         <option value="Formação">Formação</option>
                         <option value="Evento">Evento</option>
-                        <option value="Congresso">Conferência</option>
-                        <option value="Evento">Curso</option>
-                        <option value="Congresso">Tutoria</option>
-                        <option value="Congresso">Webinar</option>
+                        <option value="Conferência">Conferência</option>
+                        <option value="Curso">Curso</option>
+                        <option value="Tutoria">Tutoria</option>
+                        <option value="Webinar">Webinar</option>
                         <option value="Orador">Orador</option>
                     </select>
                 </div>
                 <div>
                     <label class="text-xs font-bold text-gray-500 uppercase ml-1">Ano</label>
-                    <input id="ano" placeholder="2025" class="w-full p-4 border rounded-xl mt-1">
+                    <input id="ano" type="number" min="2024" max="2100" placeholder="2027" class="w-full p-4 border rounded-xl mt-1">
                 </div>
                 <div>
                     <label class="text-xs font-bold text-gray-500 uppercase ml-1">Créditos CFCO</label>
@@ -99,9 +101,14 @@
                 evento: document.getElementById('evento').value,
                 tipo: document.getElementById('tipo').value,
                 ano: document.getElementById('ano').value,
-                cfco: document.getElementById('cfco').value,
+                cfco: document.getElementById('cfco').value.trim().replace(',', '.'),
                 hiperligacao: document.getElementById('link').value
             };
+
+            if (!/^20\d\d$/.test(novo.ano)) {
+                alert("Erro: Indique o Ano com 4 algarismos (ex: 2027).");
+                return;
+            }
 
             if (!novo.evento || !novo.entidade) {
                 alert("Erro: Preencha obrigatoriamente a Entidade e o Nome do Evento.");

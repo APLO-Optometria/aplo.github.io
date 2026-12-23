@@ -3,7 +3,9 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Consulta CFCO 2026 | CAAP</title>
+    <title>Consulta CFCO | CDP</title>
+    <link rel="icon" href="favicon.ico" sizes="any">
+    <link rel="apple-touch-icon" href="apple-touch-icon.png">
     <script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4"></script>
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
 </head>
@@ -12,10 +14,10 @@
 <nav class="bg-white border-b shadow-sm sticky top-0 z-50">
     <div class="max-w-7xl mx-auto px-6 py-4 flex justify-between items-center">
         <div class="flex items-center gap-4">
-            <img src="logo_aplo.png" alt="Logo APLO" class="h-12 w-auto object-contain">
+            <img src="logo_aplo.png?v=2" alt="Logo APLO" class="h-12 w-auto object-contain">
             <div>
-                <h1 class="text-xl font-bold text-slate-800 leading-tight">CAAP</h1>
-                <p class="text-[10px] text-slate-400 uppercase font-black tracking-widest">Consulta de CFCO 2026</p>
+                <h1 class="text-xl font-bold text-slate-800 leading-tight">CDP</h1>
+                <p class="text-[10px] text-slate-400 uppercase font-black tracking-widest">Consulta de CFCO</p>
             </div>
         </div>
         <a href="admincfco.html" class="text-slate-300 hover:text-blue-600 transition-colors"><i class="fas fa-cog"></i></a>
@@ -26,13 +28,14 @@
     <div id="searchBox" class="bg-white p-10 rounded-[40px] shadow-sm border border-slate-200 text-center">
         <h2 class="text-2xl font-black text-slate-800 mb-6">Introduza o seu Código de Acesso</h2>
         
-        <div class="flex flex-col md:flex-row gap-3 max-w-md mx-auto">
-            <input id="numMembroInput" type="text" placeholder="Ex: A2B3" 
-                   class="flex-1 px-6 py-4 border-2 border-slate-100 rounded-2xl outline-none focus:border-blue-600 text-center text-xl font-bold">
-            <button onclick="consultar()" class="bg-blue-700 text-white px-8 py-4 rounded-2xl font-bold hover:bg-blue-800 transition shadow-lg">
+        <form id="formConsulta" class="flex flex-col md:flex-row gap-3 max-w-md mx-auto">
+            <input id="numMembroInput" type="text" placeholder="Ex: A2B3" aria-label="Código de acesso" autocomplete="off" autocapitalize="characters" spellcheck="false"
+                   class="flex-1 min-w-0 px-6 py-4 border-2 border-slate-100 rounded-2xl outline-none focus:border-blue-600 text-center text-xl font-bold uppercase">
+            <button id="btnEntrar" class="bg-blue-700 text-white px-8 py-4 rounded-2xl font-bold hover:bg-blue-800 transition shadow-lg disabled:opacity-50">
                 Entrar
             </button>
-        </div>
+        </form>
+        <p id="msg" role="status" class="mt-5 text-sm font-bold text-red-600"></p>
     </div>
 
     <div id="resultadoArea" class="hidden">
@@ -41,20 +44,10 @@
             <button onclick="location.reload()" class="text-xs font-bold text-blue-600 uppercase tracking-tighter">Sair / Nova Consulta</button>
         </div>
 
-        <div class="bg-slate-900 text-white p-10 rounded-[40px] shadow-xl flex flex-col md:flex-row justify-between items-center gap-6 mb-8">
-            <div class="text-center md:text-left">
-                <span class="bg-blue-600 text-[10px] px-3 py-1 rounded-full font-black uppercase">Ano Civil</span>
-                <h3 class="text-4xl font-black mt-2">2026</h3>
-            </div>
-            <div class="text-center md:text-right">
-                <p class="text-slate-400 text-xs font-bold uppercase mb-1">Total de CFCO</p>
-                <div class="flex items-baseline justify-center md:justify-end gap-2 text-emerald-400">
-                    <span id="totalCFCO" class="text-7xl font-black">0</span>
-                    <span class="font-bold">CFCO</span>
-                </div>
-            </div>
-        </div>
+        <!-- Um cartão por ano, sempre visíveis; clicar mostra as formações desse ano -->
+        <div id="cartoes" class="grid grid-cols-1 md:grid-cols-2 gap-4 mb-8"></div>
 
+        <h3 id="tituloLista" class="text-lg font-black text-slate-800 mb-3"></h3>
         <div class="bg-white rounded-[32px] shadow-sm border border-slate-200 overflow-hidden text-sm">
             <table class="w-full text-left border-collapse">
                 <thead class="bg-slate-50 border-b">
@@ -69,60 +62,101 @@
     </div>
 </div>
 
+<script src="cfco-config.js"></script>
 <script>
-    const FILE_PATH = 'membros.json';
+    const ANOS = Object.keys(CFCO_ANOS).map(Number).sort((a, b) => b - a);   // mais recente primeiro
+    const $ = id => document.getElementById(id);
+    let porAno = {};
 
-    async function consultar() {
-        const inputVal = document.getElementById('numMembroInput').value.trim();
-        if(!inputVal) return;
+    const numero = v => parseFloat(String(v).replace(',', '.'));
+    const formatar = n => String(Math.round(n * 100) / 100).replace('.', ',');
+    const total = lista => lista.reduce((s, e) => s + (numero(e.CFCO) || 0), 0);
 
+    // null = ano ainda sem ficheiro publicado (404); qualquer outra falha é erro
+    async function carregar(ano) {
+        const r = await fetch(CFCO_ANOS[ano], { cache: 'no-cache' });
+        if (r.status === 404) return null;
+        if (!r.ok) throw new Error(`Falha ao ler ${CFCO_ANOS[ano]} (${r.status})`);
+        return r.json();
+    }
+
+    $('formConsulta').addEventListener('submit', async ev => {
+        ev.preventDefault();
+        const codigo = $('numMembroInput').value.trim().toUpperCase();
+        if (!codigo) return;
+        $('msg').textContent = '';
+        if (!/^[A-Z0-9]+$/.test(codigo)) { $('msg').textContent = 'O código só tem letras e números (ex: A2B3).'; return; }
+
+        $('btnEntrar').disabled = true;
         try {
-            const response = await fetch(FILE_PATH + '?v=' + Date.now());
-            if(!response.ok) throw new Error("Não foi possível ler o arquivo.");
-            
-            const data = await response.json();
-            
-            const filtrados = data.filter(item => {
-                return String(item.NumeroMembro).trim() === String(inputVal);
+            const dados = await Promise.all(ANOS.map(carregar));
+            porAno = {};
+            ANOS.forEach((ano, i) => {
+                porAno[ano] = dados[i] && dados[i].filter(e =>
+                    String(e.NumeroMembro).trim().toUpperCase() === codigo && String(e.Ano) === String(ano));
             });
-
-            if(filtrados.length === 0) {
-                alert("Nenhum CFCO realizado para o código " + inputVal + " em 2026.");
+            if (!ANOS.some(a => porAno[a] && porAno[a].length)) {
+                $('msg').textContent = `Sem CFCO registados para o código ${codigo}.`;
                 return;
             }
-
-            document.getElementById('searchBox').classList.add('hidden');
-            document.getElementById('resultadoArea').classList.remove('hidden');
-            document.getElementById('displayNum').innerText = "Código " + inputVal;
-
-            let soma = 0;
-            const tbody = document.getElementById('listaEventos');
-            tbody.innerHTML = "";
-
-            filtrados.forEach(e => {
-                // LÓGICA DE CÁLCULO: Garante que o JS entende o número (ponto decimal)
-                const valorLimpo = String(e.CFCO).replace(',', '.');
-                const valorNumerico = parseFloat(valorLimpo);
-                soma += isNaN(valorNumerico) ? 0 : valorNumerico;
-                
-                // LÓGICA VISUAL: Garante que o utilizador vê sempre vírgula na tabela
-                const valorParaMostrar = valorLimpo.replace('.', ',');
-                
-                tbody.innerHTML += `
-                    <tr class="hover:bg-slate-50 transition">
-                        <td class="p-6 font-bold text-slate-700">${e.Evento}</td>
-                        <td class="p-6 text-right font-black text-emerald-600 text-xl">+${valorParaMostrar}</td>
-                    </tr>`;
-            });
-
-            // Exibição do TOTAL: Formata com vírgula para manter o padrão
-            const totalFormatado = soma.toFixed(1).replace('.', ',').replace(',0', '');
-            document.getElementById('totalCFCO').innerText = totalFormatado;
-
-        } catch(err) {
-            alert("Erro ao aceder aos dados. Certifique-se que o upload foi concluído.");
+            $('displayNum').textContent = 'Código ' + codigo;
+            $('searchBox').classList.add('hidden');
+            $('resultadoArea').classList.remove('hidden');
+            const atual = new Date().getFullYear();
+            mostrar(ANOS.includes(atual) ? atual : ANOS[0]);
+        } catch (err) {
             console.error(err);
+            $('msg').textContent = 'Não foi possível carregar os dados. Tente novamente dentro de instantes.';
+        } finally {
+            $('btnEntrar').disabled = false;
         }
+    });
+
+    function el(tag, classe, texto) {
+        const e = document.createElement(tag);
+        e.className = classe;
+        if (texto !== undefined) e.textContent = texto;
+        return e;
+    }
+
+    function mostrar(anoSel) {
+        $('cartoes').replaceChildren(...ANOS.map(ano => {
+            const sel = ano === anoSel, lista = porAno[ano] || [];
+            const b = el('button', 'text-left p-8 rounded-[32px] transition flex justify-between items-end gap-4 cursor-pointer ' +
+                (sel ? 'bg-slate-900 text-white shadow-xl' : 'bg-white text-slate-800 border border-slate-200 hover:border-blue-600'));
+            b.type = 'button';
+            b.dataset.ano = ano;
+            b.setAttribute('aria-pressed', sel);
+            const esq = el('div', '');
+            esq.append(
+                el('span', 'bg-blue-600 text-white text-[10px] px-3 py-1 rounded-full font-black uppercase', 'Ano Civil'),
+                el('div', 'text-3xl font-black mt-2', ano),
+                el('div', 'text-xs font-bold mt-1 ' + (sel ? 'text-slate-300' : 'text-slate-500'),
+                    lista.length === 1 ? '1 formação' : `${lista.length} formações`));
+            const dir = el('div', 'text-right ' + (sel ? 'text-emerald-400' : 'text-emerald-700'));
+            dir.append(
+                el('div', 'text-xs font-bold uppercase mb-1 ' + (sel ? 'text-slate-300' : 'text-slate-500'), 'Total de CFCO'),
+                el('div', 'text-5xl font-black', formatar(total(lista))));
+            b.append(esq, dir);
+            b.onclick = () => mostrar(ano);
+            return b;
+        }));
+
+        const lista = porAno[anoSel] || [];
+        $('tituloLista').textContent = `Formações de ${anoSel}`;
+        const linhas = lista.map(e => {
+            const n = numero(e.CFCO), tr = el('tr', 'hover:bg-slate-50 transition');
+            tr.append(
+                el('td', 'p-6 font-bold text-slate-700', e.Evento),
+                isNaN(n) ? el('td', 'p-6 text-right font-bold text-amber-700', 'Por validar')
+                         : el('td', 'p-6 text-right font-black text-emerald-600 text-xl', '+' + formatar(n)));
+            return tr;
+        });
+        if (!linhas.length) {
+            const tr = el('tr', ''), td = el('td', 'p-6 text-slate-500', `Ainda não há CFCO registados em ${anoSel}.`);
+            td.colSpan = 2; tr.append(td); linhas.push(tr);
+        }
+        $('listaEventos').replaceChildren(...linhas);
     }
 </script>
 </body>

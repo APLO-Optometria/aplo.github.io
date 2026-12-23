@@ -2,13 +2,16 @@
 <html lang="pt">
 <head>
     <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Admin CFCO | APLO</title>
+    <link rel="icon" href="favicon.ico" sizes="any">
+    <link rel="apple-touch-icon" href="apple-touch-icon.png">
     <script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4"></script>
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
 </head>
 <body class="bg-slate-100 min-h-screen flex items-center justify-center p-6">
     <div class="max-w-lg w-full bg-white rounded-[40px] shadow-2xl p-10 text-center">
-        <h1 class="text-3xl font-black text-slate-800 mb-2">CAAP</h1>
+        <h1 class="text-3xl font-black text-slate-800 mb-2">CDP</h1>
         <p class="text-slate-500 mb-8 font-medium">Área de Atualização Administrativa</p>
 
         <div id="loginStep" class="space-y-4">
@@ -21,6 +24,9 @@
         </div>
 
         <div id="uploadStep" class="hidden space-y-6">
+            <label class="block text-left text-sm font-bold text-slate-700">Ano a publicar
+                <select id="ano" class="w-full mt-2 p-4 border-2 border-slate-100 rounded-2xl bg-white outline-none focus:border-blue-600 font-bold"></select>
+            </label>
             <div id="dropZone" class="border-4 border-dashed border-slate-100 rounded-3xl p-10 cursor-pointer hover:bg-slate-50 transition group" 
                  onclick="document.getElementById('csvFile').click()">
                 
@@ -34,7 +40,9 @@
                 <span class="text-xs text-slate-400">Colunas: NumeroMembro, Evento, Ano, CFCO</span>
             </div>
 
-            <button id="btnSave" onclick="processarCSV()" 
+            <div id="resumo" class="hidden text-left text-sm bg-slate-50 rounded-2xl p-5 space-y-1"></div>
+
+            <button id="btnSave" onclick="publicar()" disabled
                     class="w-full bg-emerald-600 text-white p-5 rounded-2xl font-black shadow-lg hover:bg-emerald-700 transition disabled:opacity-50">
                 PUBLICAR NO GITHUB
             </button>
@@ -43,127 +51,154 @@
         </div>
     </div>
 
+    <script src="cfco-config.js"></script>
     <script>
         const OWNER = 'APLO-Optometria';
         const REPO = 'aplo.github.io';
-        const FILE_PATH = 'membros.json';
+        const COLUNAS = ['NumeroMembro', 'Evento', 'Ano', 'CFCO'];
+        const $ = id => document.getElementById(id);
+
+        let linhas = [];       // todas as linhas do CSV
+        let registos = [];     // só as do ano escolhido
+
+        const anos = Object.keys(CFCO_ANOS).map(Number).sort((a, b) => b - a);
+        anos.forEach(a => $('ano').add(new Option(a, a)));
+        const atual = new Date().getFullYear();
+        $('ano').value = anos.includes(atual) ? atual : anos[0];
+        $('ano').onchange = analisar;
 
         function checkToken() {
-            const t = document.getElementById('token').value.trim();
-            if(t.length < 10) return alert("Por favor, insira um Token válido.");
-            document.getElementById('loginStep').classList.add('hidden');
-            document.getElementById('uploadStep').classList.remove('hidden');
+            if ($('token').value.trim().length < 10) return alert("Por favor, insira um Token válido.");
+            $('loginStep').classList.add('hidden');
+            $('uploadStep').classList.remove('hidden');
         }
 
-        function fileSelected() {
-            const input = document.getElementById('csvFile');
-            const fileNameDisplay = document.getElementById('fileName');
-            const icon = document.getElementById('fileIcon');
-
-            if (input.files.length > 0) {
-                fileNameDisplay.innerText = "Ficheiro: " + input.files[0].name;
-                fileNameDisplay.classList.add('text-blue-600');
-                icon.classList.replace('bg-slate-50', 'bg-blue-50');
-                icon.querySelector('i').classList.replace('text-slate-400', 'text-blue-600');
-            }
+        function estado(texto, cor) {
+            $('status').className = 'text-sm font-bold mt-4 text-' + cor + '-600';
+            $('status').innerText = texto;
         }
 
-        async function processarCSV() {
-            const fileInput = document.getElementById('csvFile');
-            const token = document.getElementById('token').value.trim();
-            const status = document.getElementById('status');
-            const btn = document.getElementById('btnSave');
+        // Excel em português grava "CSV" em Windows-1252 e "CSV UTF-8" em UTF-8: aceita ambos
+        function descodificar(buf) {
+            try { return new TextDecoder('utf-8', { fatal: true }).decode(buf); }
+            catch { return new TextDecoder('windows-1252').decode(buf); }
+        }
 
-            if(!fileInput.files[0]) return alert("Selecione primeiro o ficheiro CSV.");
-
-            btn.disabled = true;
-            status.className = "text-sm font-bold mt-4 text-blue-600";
-            status.innerText = "⏳ A processar e a converter decimais...";
-
-            const reader = new FileReader();
-            reader.onload = async function(e) {
-                try {
-                    const text = e.target.result;
-                    // Deteta se o separador é vírgula ou ponto e vírgula
-                    const delimiter = text.includes(';') ? ';' : ',';
-                    const lines = text.split(/\r?\n/);
-                    
-                    if(lines.length < 2) throw new Error("Ficheiro CSV vazio ou inválido.");
-
-                    const headers = lines[0].split(delimiter).map(h => h.trim());
-                    const result = [];
-
-                    for(let i = 1; i < lines.length; i++) {
-                        if(!lines[i].trim()) continue;
-                        const obj = {};
-                        const currentValues = lines[i].split(delimiter);
-                        
-                        headers.forEach((h, j) => {
-                            let valor = currentValues[j] ? currentValues[j].trim() : "";
-                            
-                            // NOVA LÓGICA: Se for a coluna CFCO, converte vírgula para ponto
-                            if(h === "CFCO") {
-                                valor = valor.replace(',', '.');
-                            }
-                            
-                            obj[h] = valor;
-                        });
-                        
-                        // FILTRO: Só guarda se o Ano for 2026
-                        if(String(obj.Ano) === "2026") {
-                            result.push(obj);
-                        }
-                    }
-
-                    if(result.length === 0) {
-                        throw new Error("Não foram encontrados dados com o ano '2026'.");
-                    }
-
-                    status.innerText = "🚀 A enviar para o Servidor...";
-
-                    const url = `https://api.github.com/repos/${OWNER}/${REPO}/contents/${FILE_PATH}`;
-                    let sha = "";
-                    
-                    const checkFile = await fetch(url, {
-                        headers: { 'Authorization': `token ${token}` }
-                    });
-
-                    if(checkFile.ok) {
-                        const fileData = await checkFile.json();
-                        sha = fileData.sha;
-                    }
-
-                    const updateRes = await fetch(url, {
-                        method: 'PUT',
-                        headers: { 
-                            'Authorization': `token ${token}`,
-                            'Content-Type': 'application/json' 
-                        },
-                        body: JSON.stringify({
-                            message: `Admin: Atualização Membros 2026 (${result.length} registos com limpeza de decimais)`,
-                            content: btoa(unescape(encodeURIComponent(JSON.stringify(result, null, 2)))),
-                            sha: sha
-                        })
-                    });
-
-                    if(updateRes.ok) {
-                        status.className = "text-sm font-bold mt-4 text-emerald-600";
-                        status.innerText = "✅ SUCESSO! Dados de 2026 publicados.";
-                        alert("Publicado com sucesso! Decimais convertidos automaticamente.");
-                    } else {
-                        const errData = await updateRes.json();
-                        throw new Error(errData.message || "Erro na API do GitHub.");
-                    }
-
-                } catch(err) {
-                    status.className = "text-sm font-bold mt-4 text-red-600";
-                    status.innerText = "❌ ERRO: " + err.message;
-                } finally {
-                    btn.disabled = false;
+        // CSV com suporte para campos entre aspas
+        function lerCSV(texto) {
+            texto = texto.replace(/^\uFEFF/, '');
+            const sep = texto.split(/\r?\n/, 1)[0].includes(';') ? ';' : ',';
+            const out = [];
+            let linha = [], campo = '', aspas = false;
+            for (let i = 0; i < texto.length; i++) {
+                const c = texto[i];
+                if (aspas) {
+                    if (c !== '"') campo += c;
+                    else if (texto[i + 1] === '"') { campo += '"'; i++; }
+                    else aspas = false;
                 }
-            };
+                else if (c === '"' && !campo) aspas = true;
+                else if (c === sep) { linha.push(campo); campo = ''; }
+                else if (c === '\n') { linha.push(campo); out.push(linha); linha = []; campo = ''; }
+                else if (c !== '\r') campo += c;
+            }
+            if (aspas) throw new Error("Há aspas por fechar no CSV.");
+            if (campo || linha.length) { linha.push(campo); out.push(linha); }
 
-            reader.readAsText(fileInput.files[0]);
+            const cab = (out.shift() || []).map(h => h.trim());
+            const falta = COLUNAS.filter(c => !cab.includes(c));
+            if (falta.length) throw new Error("Colunas em falta no CSV: " + falta.join(', '));
+            return out.filter(l => l.some(v => v.trim())).map(l => {
+                const o = {};
+                COLUNAS.forEach(c => o[c] = (l[cab.indexOf(c)] || '').trim());
+                o.CFCO = o.CFCO.replace(',', '.');
+                return o;
+            });
+        }
+
+        async function fileSelected() {
+            const f = $('csvFile').files[0];
+            if (!f) return;
+            $('fileName').innerText = "Ficheiro: " + f.name;
+            $('fileName').classList.add('text-blue-600');
+            linhas = [];
+            estado('', 'slate');
+            try { linhas = lerCSV(descodificar(await f.arrayBuffer())); }
+            catch (err) { estado("❌ ERRO: " + err.message, 'red'); }
+            analisar();
+        }
+
+        // Resumo do que vai ser publicado, com avisos
+        function analisar() {
+            const ano = $('ano').value, r = $('resumo');
+            registos = linhas.filter(l => l.Ano === ano);
+            $('btnSave').disabled = !registos.length;
+            $('btnSave').innerText = `PUBLICAR ${ano} NO GITHUB`;
+            r.classList.toggle('hidden', !linhas.length);
+            if (!linhas.length) return;
+
+            const valido = l => /^[A-Za-z0-9]+$/.test(l.NumeroMembro);
+            const semCodigo = registos.filter(l => !valido(l)).length;
+            const semValor = registos.filter(l => !/^\d+(\.\d+)?$/.test(l.CFCO)).length;
+            const repetidas = registos.length - new Set(registos.map(l => JSON.stringify(l))).size;
+            const membros = new Set(registos.filter(valido).map(l => l.NumeroMembro)).size;
+            const soma = registos.reduce((s, l) => s + (parseFloat(l.CFCO) || 0), 0);
+            const outras = linhas.length - registos.length;
+
+            r.replaceChildren();
+            const p = (t, aviso) => {
+                const e = document.createElement('p');
+                e.textContent = (aviso ? '⚠️ ' : '') + t;
+                e.className = aviso ? 'text-amber-700 font-bold' : 'text-slate-700';
+                r.append(e);
+            };
+            if (!registos.length) return p(`O ficheiro não tem linhas com Ano = ${ano}.`, true);
+            p(`${ano}: ${registos.length} registos, ${membros} membros, ${String(Math.round(soma * 100) / 100).replace('.', ',')} CFCO`);
+            if (outras) p(`${outras} linhas de outros anos ficam de fora`);
+            if (semCodigo) p(`${semCodigo} linhas sem código válido (ex: #N/D)`, true);
+            if (semValor) p(`${semValor} linhas sem CFCO numérico`, true);
+            if (repetidas) p(`${repetidas} linhas repetidas`, true);
+        }
+
+        async function publicar() {
+            const token = $('token').value.trim(), ano = $('ano').value, ficheiro = CFCO_ANOS[ano];
+            const aPublicar = registos;
+            const url = `https://api.github.com/repos/${OWNER}/${REPO}/contents/${ficheiro}`;
+            const headers = { 'Authorization': `token ${token}` };
+            $('btnSave').disabled = $('ano').disabled = $('csvFile').disabled = true;
+            try {
+                estado("⏳ A verificar o que está publicado...", 'blue');
+                const atualRes = await fetch(url, { headers, cache: 'no-store' });
+                if (!atualRes.ok && atualRes.status !== 404) throw new Error(`GitHub respondeu ${atualRes.status}. Verifique o Token.`);
+                const sha = atualRes.ok ? (await atualRes.json()).sha : undefined;
+
+                // Substituir um ano já publicado pede sempre confirmação, com a contagem anterior
+                if (sha) {
+                    const raw = await fetch(url, { headers: { ...headers, 'Accept': 'application/vnd.github.raw+json' }, cache: 'no-store' });
+                    if (!raw.ok) throw new Error("Não foi possível ler os dados já publicados.");
+                    const antes = (await raw.json()).length;
+                    if (!confirm(`Vai substituir os dados de ${ano}.\n\nPublicados agora: ${antes} registos\nNovo ficheiro: ${aPublicar.length} registos\n\nContinuar?`)) {
+                        return estado("Publicação cancelada. Nada foi alterado.", 'slate');
+                    }
+                }
+
+                estado("🚀 A enviar para o Servidor...", 'blue');
+                const res = await fetch(url, {
+                    method: 'PUT',
+                    headers: { ...headers, 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        message: `Admin: Atualização CFCO ${ano} (${aPublicar.length} registos)`,
+                        content: btoa(unescape(encodeURIComponent(JSON.stringify(aPublicar, null, 1)))),
+                        sha
+                    })
+                });
+                if (!res.ok) throw new Error((await res.json()).message || "Erro na API do GitHub.");
+                estado(`✅ SUCESSO! ${aPublicar.length} registos de ${ano} publicados. O site atualiza em cerca de 1 minuto.`, 'emerald');
+            } catch (err) {
+                estado("❌ ERRO: " + err.message, 'red');
+            } finally {
+                $('btnSave').disabled = $('ano').disabled = $('csvFile').disabled = false;
+            }
         }
     </script>
 </body>

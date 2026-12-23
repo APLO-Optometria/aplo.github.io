@@ -3,7 +3,9 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Eventos CFCO Acreditados | CAAP | APLO</title>
+    <title>Eventos CFCO Acreditados | CDP | APLO</title>
+    <link rel="icon" href="favicon.ico" sizes="any">
+    <link rel="apple-touch-icon" href="apple-touch-icon.png">
     <script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4"></script>
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
     <style>
@@ -17,7 +19,7 @@
     <div class="max-w-7xl mx-auto px-6 py-4 flex justify-between items-center">
         
         <div class="flex items-center gap-4">
-            <img src="logo_aplo.png" alt="Logo APLO" class="h-12 w-auto object-contain">
+            <img src="logo_aplo.png?v=2" alt="Logo APLO" class="h-12 w-auto object-contain">
             <div>
                 <h1 class="text-2xl font-semibold text-slate-800 leading-tight">Eventos CFCO Acreditados</h1>
                 <p class="text-xs text-slate-500">APLO - Associação de Profissionais Licenciados de Optometria</p>
@@ -41,6 +43,9 @@
                class="flex-1 px-5 py-4 border border-slate-200 rounded-2xl focus:outline-none focus:border-blue-600">
         <select id="tipoFilter" class="px-5 py-4 border border-slate-200 rounded-2xl focus:outline-none focus:border-blue-600">
             <option value="">Todos os tipos</option>
+        </select>
+        <select id="anoFilter" aria-label="Ano" class="px-5 py-4 border border-slate-200 rounded-2xl focus:outline-none focus:border-blue-600">
+            <option value="">Todos os anos</option>
         </select>
     </div>
 
@@ -85,6 +90,8 @@
             opt.textContent = t;
             select.appendChild(opt);
         });
+        const anos = [...new Set(allEvents.map(e => String(e.ano)))].filter(Boolean).sort().reverse();
+        anos.forEach(a => document.getElementById('anoFilter').add(new Option(a, a)));
     }
 
     function renderTable(events) {
@@ -121,15 +128,17 @@
     // Filtros
     document.getElementById('search').addEventListener('input', filter);
     document.getElementById('tipoFilter').addEventListener('change', filter);
+    document.getElementById('anoFilter').addEventListener('change', filter);
 
     function filter() {
         const term = document.getElementById('search').value.toLowerCase();
         const tipo = document.getElementById('tipoFilter').value;
+        const ano = document.getElementById('anoFilter').value;
 
         const filtered = allEvents.filter(ev => {
             const matchText = !term || ev.evento.toLowerCase().includes(term) || ev.entidade.toLowerCase().includes(term);
             const matchTipo = !tipo || ev.tipo === tipo;
-            return matchText && matchTipo;
+            return matchText && matchTipo && (!ano || String(ev.ano) === ano);
         });
 
         renderTable(filtered);
